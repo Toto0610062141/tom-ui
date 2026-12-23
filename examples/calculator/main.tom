@@ -1,0 +1,72 @@
+unsafe module
+
+# TOM UI — Calculator (application de validation 3/4).
+# Calculatrice entiere 4 operations : deux champs de saisie
+# (evenements input), quatre boutons d'operation (evenements click).
+# Division par zero et saisie invalide : message affiche, pas de crash.
+#
+# Forme exacte de l'extern (FFI 1.3, spec/ffi.md du kit 1.6.0) :
+# le contrat decrit « extern def tomui_frame(spec: CString) -> String »,
+# mais un retour String est REFUSE par tomc (test K140 du kit :
+# TOM-TYPE-023, FFI-D-06 — un extern ne peut rendre que CString).
+# Forme retenue, prouvee par tomc check :
+#     extern def tomui_frame(spec: CString) -> CString
+# et conversion immediate du retour par cstr_to_string, dans le bloc
+# unsafe (test K144 : TOM-TYPE-021 hors bloc unsafe).
+#
+# ui.tom est une copie de sources/ui/ui.tom : tomc resout les imports
+# locaux dans le dossier du fichier importe (prouve sur
+# examples/modules du kit), sans traversee vers un dossier parent.
+import ui
+
+extern def tomui_frame(spec: CString) -> CString
+
+# Rend la spec, attend un evenement du moteur, le rend en String TOM.
+def frame(spec: String) -> String:
+    let mut ev = ""
+    unsafe:
+        ev = cstr_to_string(tomui_frame(str_as_cstr(spec)))
+    return ev
+
+def calcule(a_s: String, b_s: String, op: String) -> String:
+    match parse_int(a_s):
+        Ok(a):
+            match parse_int(b_s):
+                Ok(b):
+                    if op == "add":
+                        return concat("Resultat : ", to_string(a + b))
+                    if op == "sub":
+                        return concat("Resultat : ", to_string(a - b))
+                    if op == "mul":
+                        return concat("Resultat : ", to_string(a * b))
+                    if op == "div":
+                        if b == 0:
+                            return "Erreur : division par zero"
+                        return concat("Resultat : ", to_string(a / b))
+                    return ""
+                Err(_):
+                    return "Erreur : saisie invalide"
+        Err(_):
+            return "Erreur : saisie invalide"
+
+def main() -> Int:
+    let mut a_s = ""
+    let mut b_s = ""
+    let mut resultat = "Resultat : -"
+    while true:
+        let ops = ui.row(8, 0, [ui.button("add", "+", "blue", "white"), ui.button("sub", "-", "blue", "white"), ui.button("mul", "x", "blue", "white"), ui.button("div", "/", "blue", "white")])
+        let contenu = ui.column(10, 16, [ui.text("", "Calculatrice", 20, "black", true), ui.textfield("a", a_s, "Nombre A"), ui.textfield("b", b_s, "Nombre B"), ops, ui.text("", resultat, 16, "darkgray", false)])
+        let spec = ui.window(520, 380, "Calculator TOM UI", "white", [contenu])
+        let ev = frame(spec)
+        if ev == "quit":
+            return 0
+        let genre = ui.ev_kind(ev)
+        let cible = ui.ev_target(ev)
+        if genre == "input":
+            if cible == "a":
+                a_s = ui.ev_value(ev)
+            if cible == "b":
+                b_s = ui.ev_value(ev)
+        if genre == "click":
+            resultat = calcule(a_s, b_s, cible)
+    return 0

@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""tomui — CLI TOM UI (CONTRAT.md §5), coherente avec tomc.
+
+Usage :
+  tomui check <app.tom>
+  tomui run <app.tom> [--headless --script f --snapshot f]
+  tomui build <app.tom> --target linux|windows [-o nom]
+  tomui test
+
+Configuration par variables d'environnement :
+  TOMC              chemin du compilateur tomc (defaut : kit 1.6.0
+                    voisin du depot, sinon « tomc » dans le PATH)
+  TOMUI_ENGINE_LIB  chemin de libtomui_engine.a (defaut : dist/<target>/
+                    puis sources/engine/target/release/)
+  TOMUI_KIT         racine du kit TOM (defaut deduit de TOMC)
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def find_tomc():
+    env = os.environ.get("TOMC")
+    if env:
+        return env
+    voisin = os.path.normpath(os.path.join(ROOT, "..", "tom-1.6.0", "build", "tomc"))
+    if os.path.isfile(voisin) and os.access(voisin, os.X_OK):
+        return voisin
+    return "tomc"
+
+
+def find_engine_lib(target):
+    env = os.environ.get("TOMUI_ENGINE_LIB")
+    if env:
+        return env
+    candidats = [
+        os.path.join(ROOT, "dist", target, "libtomui_engine.a"),
+        os.path.join(ROOT, "sources", "engine", "target", "release", "libtomui_engine.a"),
+    ]
+    for c in candidats:
+        if os.path.isfile(c):
+            return c
+    return candidats[0]  # pour un message d'erreur parlant
+
+
+def run_cmd(cmd, env_extra=None, echo=True):
+    if echo:
+        print("+ " + " ".join(cmd))
+    env = dict(os.environ)
+    if env_extra:
+        env.update(env_extra)
+    return subprocess.run(cmd, env=env).returncode
+
+
+def cmd_check(args):
+    if len(args) != 1:
+        print("usage : tomui check <app.tom>", file=sys.stderr)
+        return 2
+    tomc = find_tomc()
+    rc = run_cmd([tomc, "check", args[0]])
+    if rc != 0:
+        print("tomui check : tomc check a echoue.", file=sys.stderr)
+        return rc
+    print("tomui check : OK (spec a sec : validation limitee a tomc check ; "
+          "la spec n'est produite qu'a l'execution, moteur requis pour plus).")
+    return 0
+
+
+def build_exe(app, target, out):
+    tomc = find_tomc()
+    lib = find_engine_lib(target)
+    if not os.path.isfile(lib):
+        if target == "windows":
+            print("tomui build : la bibliotheque moteur Windows est absente "
+                  "(%s introuvable). Le moteur doit d'abord etre compile pour "
+                  "windows (dist/windows/libtomui_engine.a) ; aucun binaire "
+                  "n'est produit." % lib, file=sys.stderr)
+        else:
+            print("tomui build : la bibliotheque moteur est absente "
+                  "(%s introuvable). Compilez d'abord le moteur Rust "
+                  "(sources/engine) ou definissez TOMUI_ENGINE_LIB." % lib,
+                  file=sys.stderr)
+        return None, 3
+    if out is None:
+        nom = os.path.splitext(os.path.basename(app))[0]
+        out = os.path.join(ROOT, "dist", target, nom + (".exe" if target == "windows" else ""))
+    _d = os.path.dirname(out)
+    if _d:
+        os.makedirs(_d, exist_ok=True)
+    env_extra = {}
+    if target == "windows":
+        env_extra["TOM_CC"] = os.environ.get("TOM_CC", os.path.join(ROOT, "tools", "mingw-cc"))
+    rc = run_cmd([tomc, "build", app, "-o", out, "--link", lib], env_extra=env_extra)
+    if rc != 0:
+        print("tomui build : tomc build a echoue.", file=sys.stderr)
+        return None, rc
+    print("tomui build : produit %s" % out)
+    return out, 0
+
+
+def cmd_build(args):
+    target = None
+    out = None
+    app = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--target" and i + 1 < len(args):
+            target = args[i + 1]
+            i += 2
+        elif a == "-o" and i + 1 < len(args):
+            out = args[i + 1]
+            i += 2
+        elif a.startswith("--target="):
+            target = a.split("=", 1)[1]
+            i += 1
+        elif not a.startswith("-"):
+            app = a
+            i += 1
+        else:
+            print("tomui build : option inconnue %s" % a, file=sys.stderr)
+            return 2
+    if app is None or target not in ("linux", "windows"):
+        print("usage : tomui build <app.tom> --target linux|windows [-o nom]",
+              file=sys.stderr)
+        return 2
+    _, rc = build_exe(app, target, out)
+    return rc
+
+
+def cmd_run(args):
+    app = None
+    headless = False
+    script = None
+    snapshot = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--headless":
+            headless = True
+            i += 1
+        elif a == "--script" and i + 1 < len(args):
+            script = args[i + 1]
+            headless = True
+            i += 2
+        elif a == "--snapshot" and i + 1 < len(args):
+            snapshot = args[i + 1]
+            headless = True
+            i += 2
+        elif not a.startswith("-"):
+            app = a
+            i += 1
+        else:
+            print("tomui run : option inconnue %s" % a, file=sys.stderr)
+            return 2
+    if app is None:
+        print("usage : tomui run <app.tom> [--headless --script f --snapshot f]",
+              file=sys.stderr)
+        return 2
+    tmp = tempfile.mkdtemp(prefix="tomui-run-")
+    exe = os.path.join(tmp, "app")
+    produit, rc = build_exe(app, "linux", exe)
+    if produit is None:
+        return rc
+    env_extra = {}
+    if headless:
+        env_extra["TOMUI_HEADLESS"] = "1"
+    if script:
+        env_extra["TOMUI_SCRIPT"] = os.path.abspath(script)
+    if snapshot:
+        env_extra["TOMUI_SNAPSHOT"] = os.path.abspath(snapshot)
+    return run_cmd([exe], env_extra=env_extra)
+
+
+def cmd_test():
+    tests_dir = os.path.join(ROOT, "tests")
+    if not os.path.isdir(tests_dir):
+        print("tomui test : aucun dossier tests/", file=sys.stderr)
+        return 1
+    echecs = 0
+    trouves = 0
+    for nom in sorted(os.listdir(tests_dir)):
+        chemin = os.path.join(tests_dir, nom)
+        if nom.startswith("test_") and nom.endswith(".sh"):
+            trouves += 1
+            print("== %s" % nom)
+            rc = run_cmd(["bash", chemin], echo=False)
+        elif nom.startswith("test_") and nom.endswith(".py"):
+            trouves += 1
+            print("== %s" % nom)
+            rc = run_cmd([sys.executable, chemin], echo=False)
+        else:
+            continue
+        if rc != 0:
+            print("ECHEC : %s (code %d)" % (nom, rc), file=sys.stderr)
+            echecs += 1
+    if trouves == 0:
+        print("tomui test : aucun test trouve dans tests/", file=sys.stderr)
+        return 1
+    if echecs:
+        print("tomui test : %d test(s) en echec sur %d" % (echecs, trouves),
+              file=sys.stderr)
+        return 1
+    print("tomui test : %d test(s), tous verts" % trouves)
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    cmd, args = argv[1], argv[2:]
+    if cmd == "check":
+        return cmd_check(args)
+    if cmd == "build":
+        return cmd_build(args)
+    if cmd == "run":
+        return cmd_run(args)
+    if cmd == "test":
+        return cmd_test()
+    print("tomui : commande inconnue %s" % cmd, file=sys.stderr)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

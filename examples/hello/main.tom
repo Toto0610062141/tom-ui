@@ -1,0 +1,40 @@
+unsafe module
+
+# TOM UI — Hello World (application de validation 1/4).
+#
+# Forme exacte de l'extern (FFI 1.3, spec/ffi.md du kit 1.6.0) :
+# le contrat decrit « extern def tomui_frame(spec: CString) -> String »,
+# mais un retour String est REFUSE par tomc (test K140 du kit :
+# TOM-TYPE-023, FFI-D-06 — un extern ne peut rendre que CString).
+# Forme retenue, prouvee par tomc check :
+#     extern def tomui_frame(spec: CString) -> CString
+# et conversion immediate du retour par cstr_to_string, dans le bloc
+# unsafe (test K144 : TOM-TYPE-021 hors bloc unsafe).
+#
+# ui.tom est une copie de sources/ui/ui.tom : tomc resout les imports
+# locaux dans le dossier du fichier importe (prouve sur
+# examples/modules du kit), sans traversee vers un dossier parent.
+import ui
+
+extern def tomui_frame(spec: CString) -> CString
+
+# Rend la spec, attend un evenement du moteur, le rend en String TOM.
+def frame(spec: String) -> String:
+    let mut ev = ""
+    unsafe:
+        ev = cstr_to_string(tomui_frame(str_as_cstr(spec)))
+    return ev
+
+def main() -> Int:
+    let mut message = "Bonjour, TOM UI !"
+    let mut clics = 0
+    while true:
+        let contenu = ui.column(12, 16, [ui.text("", message, 20, "black", true), ui.button("ok", "Cliquez-moi", "blue", "white"), ui.text("", concat("Clics : ", to_string(clics)), 12, "gray", false)])
+        let spec = ui.window(480, 320, "Hello TOM UI", "white", [contenu])
+        let ev = frame(spec)
+        if ev == "quit":
+            return 0
+        if ui.ev_kind(ev) == "click" and ui.ev_target(ev) == "ok":
+            clics += 1
+            message = "Bravo, evenement recu !"
+    return 0

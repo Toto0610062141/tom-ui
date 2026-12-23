@@ -1,0 +1,291 @@
+# Module TOM UI (v1) : constructeurs de spec textuelle (CONTRAT.md §2).
+#
+# Chaque fonction rend la ou les lignes de spec d'un widget. Les
+# conteneurs prennent un Array[String] d'enfants deja rendus (chacun
+# pouvant contenir plusieurs lignes) et les indentent de 2 espaces
+# par niveau. Toutes les fonctions sont pures : String -> String ou
+# Array[String] -> String. Aucune syntaxe chainee, aucun std.flow :
+# composition ordinaire de TOM 1.6.0.
+#
+# Les valeurs placees entre guillemets dans la spec sont echappees
+# par esc() : \" \\ et \n seulement (CONTRAT.md §2).
+
+# ------------------------------------------------------------------
+# Aides generales
+# ------------------------------------------------------------------
+
+# Decoupage au niveau octet. Les bornes utilisees dans ce module
+# tombent toujours sur des frontieres de caracteres (les separateurs
+# traites — \\, ", \n, ':' — sont ASCII), donc la reconstruction par
+# string_from_bytes reussit ; le repli "" ne sert que de garde-fou.
+pure def slice_octets(s: String, debut: Int, longueur: Int) -> String:
+    let n = byte_len(s)
+    let mut d = debut
+    if d < 0:
+        d = 0
+    if d > n:
+        d = n
+    let mut f = d + longueur
+    if f < d:
+        f = d
+    if f > n:
+        f = n
+    let octets = string_bytes(s)
+    let mut sel = array_new[UInt]()
+    let mut i = d
+    while i < f:
+        sel = array_push[UInt](sel, octets[i])
+        i += 1
+    match string_from_bytes(sel):
+        Ok(t):
+            return t
+        Err(_):
+            return ""
+
+# Echappe une valeur pour la placer entre guillemets dans la spec.
+pub pure def esc(s: String) -> String:
+    let n = byte_len(s)
+    let mut r = ""
+    let mut start = 0
+    let mut i = 0
+    while i < n:
+        let b = byte_at(s, i)
+        if b == 92 or b == 34 or b == 10:
+            r = concat(r, slice_octets(s, start, i - start))
+            if b == 92:
+                r = concat(r, "\\\\")
+            if b == 34:
+                r = concat(r, "\\\"")
+            if b == 10:
+                r = concat(r, "\\n")
+            i += 1
+            start = i
+        else:
+            i += 1
+    r = concat(r, slice_octets(s, start, n - start))
+    return r
+
+# Valeur entre guillemets, echappee.
+pub pure def q(s: String) -> String:
+    return concat("\"", concat(esc(s), "\""))
+
+# Joint des morceaux avec un separateur.
+pub pure def join(parts: Array[String], sep: String) -> String:
+    let mut r = ""
+    let mut premier = true
+    for p in parts:
+        if premier:
+            r = p
+            premier = false
+        else:
+            r = concat(r, concat(sep, p))
+    return r
+
+# Indente chaque ligne d'un bloc rendu de 2 espaces.
+pub pure def indent_lines(s: String) -> String:
+    if byte_len(s) == 0:
+        return ""
+    let n = byte_len(s)
+    let mut r = "  "
+    let mut start = 0
+    let mut i = 0
+    while i < n:
+        if byte_at(s, i) == 10:
+            r = concat(r, slice_octets(s, start, i - start))
+            r = concat(r, "\n  ")
+            i += 1
+            start = i
+        else:
+            i += 1
+    r = concat(r, slice_octets(s, start, n - start))
+    return r
+
+# Assemble une ligne d'en-tete et ses enfants indentes.
+pure def assemble(head: String, children: Array[String]) -> String:
+    let mut r = head
+    for child in children:
+        if byte_len(child) > 0:
+            r = concat(r, "\n")
+            r = concat(r, indent_lines(child))
+    return r
+
+pure def b01(b: Bool) -> String:
+    if b:
+        return "1"
+    return "0"
+
+# ------------------------------------------------------------------
+# Conteneurs
+# ------------------------------------------------------------------
+
+pub pure def window(w: Int, h: Int, title: String, bg: String, children: Array[String]) -> String:
+    let head = concat("window w=", concat(to_string(w), concat(" h=", concat(to_string(h), concat(" title=", concat(q(title), concat(" bg=", bg)))))))
+    return assemble(head, children)
+
+pub pure def column(gap: Int, pad: Int, children: Array[String]) -> String:
+    let head = concat("column gap=", concat(to_string(gap), concat(" padding=", to_string(pad))))
+    return assemble(head, children)
+
+pub pure def row(gap: Int, pad: Int, children: Array[String]) -> String:
+    let head = concat("row gap=", concat(to_string(gap), concat(" padding=", to_string(pad))))
+    return assemble(head, children)
+
+pub pure def stack(children: Array[String]) -> String:
+    return assemble("stack", children)
+
+pub pure def grid(cols: Int, children: Array[String]) -> String:
+    return assemble(concat("grid cols=", to_string(cols)), children)
+
+pub pure def scroll(children: Array[String]) -> String:
+    return assemble("scroll", children)
+
+pub pure def center(children: Array[String]) -> String:
+    return assemble("center", children)
+
+pub pure def padding(p: Int, children: Array[String]) -> String:
+    return assemble(concat("padding p=", to_string(p)), children)
+
+pub pure def container(bg: String, border: String, radius: Int, shadow: Int, children: Array[String]) -> String:
+    let head = concat("container bg=", concat(bg, concat(" border=", concat(border, concat(" radius=", concat(to_string(radius), concat(" shadow=", to_string(shadow))))))))
+    return assemble(head, children)
+
+pub pure def card(children: Array[String]) -> String:
+    return assemble("card", children)
+
+pub pure def dialog(title: String, children: Array[String]) -> String:
+    return assemble(concat("dialog title=", q(title)), children)
+
+pub pure def list(children: Array[String]) -> String:
+    return assemble("list", children)
+
+# ------------------------------------------------------------------
+# Widgets feuilles
+# ------------------------------------------------------------------
+
+pub pure def text(id: String, value: String, size: Int, color: String, bold: Bool) -> String:
+    let mut r = concat("text value=", q(value))
+    r = concat(r, concat(" size=", to_string(size)))
+    r = concat(r, concat(" color=", color))
+    if bold:
+        r = concat(r, " bold=1")
+    if byte_len(id) > 0:
+        r = concat(r, concat(" id=", id))
+    return r
+
+pub pure def button(id: String, label: String, bg: String, color: String) -> String:
+    let mut r = concat("button id=", id)
+    r = concat(r, concat(" label=", q(label)))
+    r = concat(r, concat(" bg=", bg))
+    r = concat(r, concat(" color=", color))
+    return r
+
+pub pure def textfield(id: String, value: String, placeholder: String) -> String:
+    let mut r = concat("textfield id=", id)
+    r = concat(r, concat(" value=", q(value)))
+    r = concat(r, concat(" placeholder=", q(placeholder)))
+    return r
+
+pub pure def textarea(id: String, value: String) -> String:
+    let mut r = concat("textarea id=", id)
+    r = concat(r, concat(" value=", q(value)))
+    return r
+
+pub pure def checkbox(id: String, checked: Bool, label: String) -> String:
+    let mut r = concat("checkbox id=", id)
+    r = concat(r, concat(" checked=", b01(checked)))
+    r = concat(r, concat(" label=", q(label)))
+    return r
+
+pub pure def switch(id: String, checked: Bool, label: String) -> String:
+    let mut r = concat("switch id=", id)
+    r = concat(r, concat(" checked=", b01(checked)))
+    r = concat(r, concat(" label=", q(label)))
+    return r
+
+pub pure def slider(id: String, value: Int, mini: Int, maxi: Int) -> String:
+    let mut r = concat("slider id=", id)
+    r = concat(r, concat(" value=", to_string(value)))
+    r = concat(r, concat(" min=", to_string(mini)))
+    r = concat(r, concat(" max=", to_string(maxi)))
+    return r
+
+pub pure def dropdown(id: String, value: String, opts: String) -> String:
+    let mut r = concat("dropdown id=", id)
+    r = concat(r, concat(" value=", q(value)))
+    r = concat(r, concat(" options=", q(opts)))
+    return r
+
+pub pure def image(id: String, path: String, w: Int, h: Int, bg: String) -> String:
+    let mut r = concat("image id=", id)
+    r = concat(r, concat(" path=", q(path)))
+    r = concat(r, concat(" w=", to_string(w)))
+    r = concat(r, concat(" h=", to_string(h)))
+    r = concat(r, concat(" bg=", bg))
+    return r
+
+pub pure def tabbar(id: String, active: Int, tabs: String) -> String:
+    let mut r = concat("tabbar id=", id)
+    r = concat(r, concat(" active=", to_string(active)))
+    r = concat(r, concat(" tabs=", q(tabs)))
+    return r
+
+pub pure def navbar(id: String, title: String) -> String:
+    let mut r = concat("navbar title=", q(title))
+    r = concat(r, concat(" id=", id))
+    return r
+
+pub pure def divider() -> String:
+    return "divider"
+
+pub pure def spacer(h: Int) -> String:
+    return concat("spacer h=", to_string(h))
+
+pub pure def graph(id: String, vals: String, maxi: Int, color: String) -> String:
+    let mut r = concat("graph id=", id)
+    r = concat(r, concat(" values=", q(vals)))
+    r = concat(r, concat(" max=", to_string(maxi)))
+    r = concat(r, concat(" color=", color))
+    return r
+
+# ------------------------------------------------------------------
+# Evenements (CONTRAT.md §1) : "" | "quit" | "click:<id>" |
+# "toggle:<id>" | "input:<id>:<valeur>" | "select:<id>:<valeur>" |
+# "slide:<id>:<entier>" | "tab:<id>:<index>" | "nav:<id>"
+# ------------------------------------------------------------------
+
+pure def colon_pos(s: String, from: Int) -> Int:
+    let n = byte_len(s)
+    let mut i = from
+    while i < n:
+        if byte_at(s, i) == 58:
+            return i
+        i += 1
+    return -1
+
+# Genre de l'evenement : texte avant le premier ':' (ou tout).
+pub pure def ev_kind(ev: String) -> String:
+    let c = colon_pos(ev, 0)
+    if c < 0:
+        return ev
+    return slice_octets(ev, 0, c)
+
+# Identifiant du widget vise : entre le premier et le second ':'.
+pub pure def ev_target(ev: String) -> String:
+    let c1 = colon_pos(ev, 0)
+    if c1 < 0:
+        return ""
+    let c2 = colon_pos(ev, c1 + 1)
+    if c2 < 0:
+        return slice_octets(ev, c1 + 1, byte_len(ev) - c1 - 1)
+    return slice_octets(ev, c1 + 1, c2 - c1 - 1)
+
+# Valeur portee par l'evenement : tout apres le second ':'
+# (peut elle-meme contenir des ':').
+pub pure def ev_value(ev: String) -> String:
+    let c1 = colon_pos(ev, 0)
+    if c1 < 0:
+        return ""
+    let c2 = colon_pos(ev, c1 + 1)
+    if c2 < 0:
+        return ""
+    return slice_octets(ev, c2 + 1, byte_len(ev) - c2 - 1)

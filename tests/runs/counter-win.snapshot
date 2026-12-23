@@ -1,0 +1,7 @@
+window id=- rect=0,0,480,320 text="Counter TOM UI"
+column id=- rect=0,0,480,101 text=""
+text id=- rect=16,16,448,21 text="Compteur : 2"
+row id=- rect=16,49,448,36 text=""
+button id=dec rect=16,49,48,36 text="-1"
+button id=reset rect=72,49,84,36 text="Reset"
+button id=inc rect=164,49,48,36 text="+1"

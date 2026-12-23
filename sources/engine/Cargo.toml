@@ -1,0 +1,22 @@
+[package]
+name = "tomui-engine"
+version = "1.0.0"
+edition = "2021"
+description = "Moteur de rendu logiciel + fenetre (winit/wgpu) pour TOM UI 1.0"
+license = "MIT"
+
+[lib]
+name = "tomui_engine"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = ["window"]
+window = ["dep:winit", "dep:wgpu", "dep:pollster"]
+
+[dependencies]
+winit = { version = "0.30", optional = true }
+wgpu = { version = "24", optional = true }
+pollster = { version = "0.4", optional = true }
+
+[profile.release]
+opt-level = 2

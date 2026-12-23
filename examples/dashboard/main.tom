@@ -1,0 +1,80 @@
+unsafe module
+
+# TOM UI — Dashboard (application de validation 4/4).
+# Barre de navigation, barre d'onglets (3 onglets), cartes avec
+# chiffres, graphe en barres, liste d'elements, case a cocher,
+# interrupteur et curseur interactifs. Navigation par evenements
+# tab / nav, etat 100 % cote TOM (CONTRAT.md §1).
+#
+# Forme exacte de l'extern (FFI 1.3, spec/ffi.md du kit 1.6.0) :
+# le contrat decrit « extern def tomui_frame(spec: CString) -> String »,
+# mais un retour String est REFUSE par tomc (test K140 du kit :
+# TOM-TYPE-023, FFI-D-06 — un extern ne peut rendre que CString).
+# Forme retenue, prouvee par tomc check :
+#     extern def tomui_frame(spec: CString) -> CString
+# et conversion immediate du retour par cstr_to_string, dans le bloc
+# unsafe (test K144 : TOM-TYPE-021 hors bloc unsafe).
+#
+# ui.tom est une copie de sources/ui/ui.tom : tomc resout les imports
+# locaux dans le dossier du fichier importe (prouve sur
+# examples/modules du kit), sans traversee vers un dossier parent.
+import ui
+
+extern def tomui_frame(spec: CString) -> CString
+
+# Rend la spec, attend un evenement du moteur, le rend en String TOM.
+def frame(spec: String) -> String:
+    let mut ev = ""
+    unsafe:
+        ev = cstr_to_string(tomui_frame(str_as_cstr(spec)))
+    return ev
+
+def contenu_onglet(onglet: Int, actif: Bool, niveau: Int) -> String:
+    if onglet == 0:
+        let cartes = ui.row(10, 0, [ui.card([ui.text("", "Visites", 12, "gray", false), ui.text("", "1 248", 20, "black", true)]), ui.card([ui.text("", "Ventes", 12, "gray", false), ui.text("", "312", 20, "black", true)]), ui.card([ui.text("", "Alertes", 12, "gray", false), ui.text("", "3", 20, "red", true)])])
+        return ui.column(10, 4, [cartes, ui.graph("courbe", "3,7,5,9,6,8", 10, "blue")])
+    if onglet == 1:
+        let lignes = ui.list([ui.text("", "Element 1 : alpha", 14, "black", false), ui.text("", "Element 2 : beta", 14, "black", false), ui.text("", "Element 3 : gamma", 14, "black", false), ui.text("", "Element 4 : delta", 14, "black", false)])
+        return ui.column(10, 4, [ui.text("", "Donnees recentes", 16, "black", true), lignes])
+    let reglages = ui.column(10, 4, [ui.checkbox("actif", actif, "Fonction active"), ui.switch("notifs", actif, "Notifications"), ui.text("", concat("Niveau : ", to_string(niveau)), 14, "black", false), ui.slider("niveau", niveau, 0, 100)])
+    return reglages
+
+def main() -> Int:
+    let mut onglet = 0
+    let mut actif = true
+    let mut niveau = 50
+    let mut message = "Bienvenue"
+    while true:
+        let contenu = contenu_onglet(onglet, actif, niveau)
+        let corps = ui.column(8, 10, [ui.navbar("nav", "Tableau de bord"), ui.tabbar("tabs", onglet, "Vue|Donnees|Reglages"), contenu, ui.divider(), ui.text("", message, 12, "gray", false)])
+        let spec = ui.window(720, 480, "Dashboard TOM UI", "lightgray", [corps])
+        let ev = frame(spec)
+        if ev == "quit":
+            return 0
+        let genre = ui.ev_kind(ev)
+        let cible = ui.ev_target(ev)
+        if genre == "tab" and cible == "tabs":
+            match parse_int(ui.ev_value(ev)):
+                Ok(i):
+                    onglet = i
+                Err(_):
+                    onglet = onglet
+            message = concat("Onglet ", to_string(onglet + 1))
+        if genre == "nav":
+            message = concat("Navigation : ", cible)
+        if genre == "toggle" and cible == "actif":
+            actif = actif == false
+            if actif:
+                message = "Fonction activee"
+            else:
+                message = "Fonction desactivee"
+        if genre == "toggle" and cible == "notifs":
+            actif = actif == false
+        if genre == "slide" and cible == "niveau":
+            match parse_int(ui.ev_value(ev)):
+                Ok(n):
+                    niveau = n
+                Err(_):
+                    niveau = niveau
+            message = concat("Niveau : ", to_string(niveau))
+    return 0

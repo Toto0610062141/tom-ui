@@ -1,0 +1,5 @@
+window id=- rect=0,0,480,320 text="Hello TOM UI"
+column id=- rect=0,0,480,113 text=""
+text id=- rect=16,16,448,14 text="Bravo, evenement recu !"
+button id=ok rect=16,42,448,36 text="Cliquez-moi"
+text id=- rect=16,90,448,7 text="Clics : 1"

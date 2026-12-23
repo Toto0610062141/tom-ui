@@ -1,0 +1,15 @@
+#!/bin/sh
+# TOM UI — compilateur C pour la cible Windows.
+# tomc appelle : $TOM_CC -std=c11 -O2 -w -o <exe> <prog.c> <libs> -lm
+# - -std=c11 -> -std=gnu11 et -include wincompat.h (voir wincompat.h) ;
+# - les bibliothèques système du moteur Rust/wgpu sont ajoutées en fin
+#   de ligne (tomc ne passe que -lm). tomc lui-même n'est pas modifié.
+here=$(dirname "$0")
+out=""
+for a in "$@"; do
+  if [ "$a" = "-std=c11" ]; then a="-std=gnu11"; fi
+  out="$out
+$a"
+done
+# shellcheck disable=SC2086
+exec x86_64-w64-mingw32-gcc -include "$here/wincompat.h" $out -lm -lws2_32 -luser32 -lgdi32 -lkernel32 -ladvapi32 -lbcrypt -lntdll -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ldwmapi -lwinpthread -lsynchronization -lopengl32 -ld3dcompiler -luserenv -limm32 -lpropsys -lversion -lsetupapi -lhid -ldxgi -ld3d12 -ld3d11 -lruntimeobject -luxtheme
