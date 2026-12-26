@@ -105,7 +105,12 @@ impl App {
             .iter()
             .copied()
             .find(|f| f.is_srgb())
-            .unwrap_or(caps.formats[0]);
+            .unwrap_or_else(|| {
+                caps.formats
+                    .first()
+                    .copied()
+                    .unwrap_or(wgpu::TextureFormat::Rgba8Unorm)
+            });
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
@@ -113,7 +118,11 @@ impl App {
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
-            alpha_mode: caps.alpha_modes[0],
+            alpha_mode: caps
+                .alpha_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
             view_formats: vec![],
         };
         surface.configure(&device, &config);
@@ -228,6 +237,26 @@ impl App {
             self.tex_size = (bw, bh);
         }
         let tex = self.texture.as_ref().unwrap();
+        // Durcissement C1 (fiche du 23 déc. 2026) : wgpu exige un
+        // bytes_per_row multiple de 256. Si la ligne brute (4 * bw) ne
+        // l'est pas, on copie l'image dans un tampon intermédiaire
+        // paddé ligne par ligne.
+        let raw_row = 4 * bw;
+        let row = raw_row.next_multiple_of(256);
+        let padded;
+        let data: &[u8] = if row == raw_row {
+            &buf.data
+        } else {
+            let mut v = vec![0u8; (row * bh) as usize];
+            for y in 0..bh as usize {
+                let src = y * raw_row as usize;
+                let dst = y * row as usize;
+                let n = raw_row as usize;
+                v[dst..dst + n].copy_from_slice(&buf.data[src..src + n]);
+            }
+            padded = v;
+            &padded
+        };
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: tex,
@@ -235,10 +264,10 @@ impl App {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &buf.data,
+            data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(4 * bw),
+                bytes_per_row: Some(row),
                 rows_per_image: Some(bh),
             },
             wgpu::Extent3d {

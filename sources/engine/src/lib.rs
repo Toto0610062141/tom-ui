@@ -133,6 +133,9 @@ pub fn parse_spec(spec: &str) -> Node {
             continue;
         }
         let indent = (raw.len() - raw.trim_start_matches(' ').len()) / 2;
+        if indent > 256 {
+            continue; // profondeur bornee (fiche C3) : ligne ignoree
+        }
         let content = raw.trim_start();
         let kind_end = content.find(' ').unwrap_or(content.len());
         let kind = &content[..kind_end];
@@ -322,6 +325,23 @@ fn is_leaf(n: &Node) -> bool {
 }
 
 /// Pose l'arbre : remplit rect pour chaque noeud, retourne la hauteur.
+/// Bornes anti-debordement (fiche C2) : chaque dimension dans [1, 8192]
+/// et produit plafonne a ~67 M de pixels ; si le produit depasse, la
+/// plus grande dimension est reduite.
+fn clamp_pixels(w: i32, h: i32) -> (i32, i32) {
+    let mut w = w.clamp(1, 8192);
+    let mut h = h.clamp(1, 8192);
+    const MAX_PIXELS: i64 = 67_000_000;
+    if w as i64 * h as i64 > MAX_PIXELS {
+        if w >= h {
+            w = (MAX_PIXELS / h as i64) as i32;
+        } else {
+            h = (MAX_PIXELS / w as i64) as i32;
+        }
+    }
+    (w, h)
+}
+
 pub fn layout(n: &mut Node, x: i32, y: i32, w: i32) -> i32 {
     if is_leaf(n) {
         let h = leaf_height(n);
@@ -330,8 +350,7 @@ pub fn layout(n: &mut Node, x: i32, y: i32, w: i32) -> i32 {
     }
     match n.kind.as_str() {
         "window" => {
-            let ww = n.i("w", 800).max(1);
-            let hh = n.i("h", 600).max(1);
+            let (ww, hh) = clamp_pixels(n.i("w", 800), n.i("h", 600));
             n.rect = (0, 0, ww, hh);
             let mut cy = 0;
             for c in n.children.iter_mut() {
@@ -539,12 +558,11 @@ fn clip_intersect(a: Clip, b: Clip) -> Clip {
 
 impl Buffer {
     pub fn new(w: i32, h: i32) -> Self {
-        let w = w.max(1);
-        let h = h.max(1);
+        let (w, h) = clamp_pixels(w, h);
         Buffer {
             w,
             h,
-            data: vec![0u8; (w * h * 4) as usize],
+            data: vec![0u8; (w as i64 * h as i64 * 4) as usize],
         }
     }
     fn set(&mut self, x: i32, y: i32, c: Color, clip: Clip) {
@@ -1315,6 +1333,40 @@ mod tests {
         for s in ["", "\n\n", "window", "  text", "window w=\n text value=\"unterminated", "row\n        text value=\"deep\""] {
             let _ = parse_spec(s);
         }
+    }
+
+    #[test]
+    fn huge_window_is_capped() {
+        // Fiche C2 : window w=50000 h=50000 — aucune panique, aucun
+        // abort, frame produite aux dimensions plafonnees.
+        let mut root = parse_spec("window w=50000 h=50000\n  text value=\"x\"");
+        layout(&mut root, 0, 0, 800);
+        assert!(root.rect.2 >= 1 && root.rect.2 <= 8192, "w={}", root.rect.2);
+        assert!(root.rect.3 >= 1 && root.rect.3 <= 8192, "h={}", root.rect.3);
+        assert!((root.rect.2 as i64) * (root.rect.3 as i64) <= 67_000_000);
+        let buf = render(&root);
+        assert_eq!((buf.w, buf.h), (root.rect.2, root.rect.3));
+        // Buffer direct aux memes dimensions absurdes : plafonne aussi.
+        let b2 = Buffer::new(50000, 50000);
+        assert!((b2.w as i64) * (b2.h as i64) <= 67_000_000);
+    }
+
+    #[test]
+    fn deep_nesting_never_crashes() {
+        // Fiche C3 : chaine de 2 000 niveaux, puis 100 000 lignes tres
+        // indentees — les lignes au-dela de 256 niveaux sont ignorees,
+        // aucune panique.
+        let mut s = String::from("window w=100 h=100\n");
+        for i in 1..=2_000usize {
+            s.push_str(&"  ".repeat(i));
+            s.push_str("column\n");
+        }
+        for _ in 0..100_000 {
+            s.push_str(&" ".repeat(600));
+            s.push_str("column\n");
+        }
+        let root = parse_spec(&s);
+        assert_eq!(root.kind, "window");
     }
 
     #[test]

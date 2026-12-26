@@ -55,11 +55,15 @@ image : type, id, rectangle, texte — c'est ce que les tests vérifient).
   libellés ne sont pas dessinées (les chaînes restent valides, le glyphe
   est absent). Voir ARCHITECTURE.md, décision 3.
 - Défilement : `scroll` découpe (clip) sans défilement interactif en 1.0.
-- Fenêtre réelle (winit + wgpu) : le chemin compile ; dans la machine de
-  développement il n'y a pas d'affichage, il n'a donc pas été lancé —
-  seul le mode hors écran est prouvé par les tests.
-- Windows : exécutables produits en compilation croisée et exécutés sous
-  Wine ; un essai sur Windows réel reste à faire.
+- Fenêtre réelle (winit + wgpu) : le chemin compile dans la machine de
+  développement (sans affichage) ; il a été **exercé et validé par
+  Thomas sur PC Windows réel le 21 décembre 2026** (TOM UI 1.0), puis
+  durci le 26 décembre 2026 (correctifs C1–C4 de la fiche du
+  23 décembre 2026). Dans la machine de construction, le mode hors
+  écran (headless) reste le chemin de test automatisé.
+- Windows : exécutables produits en compilation croisée, exécutés sous
+  Wine dans la machine de construction, et validés sur Windows réel
+  par Thomas le 21 décembre 2026.
 - Accessibilité : les widgets exposent id et libellé dans le snapshot
   (base pour un lecteur d'écran) ; pas d'intégration AT-SPI en 1.0.
 - Animations : non incluses en 1.0 (l'état change par événement, l'image

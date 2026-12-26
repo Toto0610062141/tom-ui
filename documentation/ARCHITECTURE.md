@@ -30,6 +30,7 @@
 4. **Async porté par la boucle d'événements du moteur** (risque n° 4 du
    préparatoire) : TOM 1.6.0 n'a pas de modèle async ; TOM UI ne promet
    pas d'async dans le langage.
-5. **Windows** : cross-compilation (mingw + cible Rust windows-gnu),
-   exécution sous Wine dans cette VM — jamais présenté comme un test
-   sur Windows réel.
+5. **Windows** : cross-compilation (mingw + cible Rust windows-gnu) ;
+   exécution sous Wine dans cette VM pour les contrôles automatisés,
+   et **validation sur PC Windows réel par Thomas le 21 décembre 2026**
+   (TOM UI 1.0).

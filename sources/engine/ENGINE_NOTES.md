@@ -103,9 +103,12 @@ indéfini — le no-op est le seul comportement sûr.
   (`catch_unwind` + résultats), le mode fenêtre se désactive et
   `tomui_frame` retourne `quit` plutôt que de planter le programme TOM.
 
-**NON TESTÉ en réel** : aucun affichage n'existe dans la VM de build
-(pas de serveur X/Wayland) ; ce chemin est vérifié par compilation
-uniquement. Le mode headless, lui, est testé de bout en bout.
+**État réel** : aucun affichage n'existe dans la VM de build
+(pas de serveur X/Wayland) ; ce chemin y est vérifié par compilation
+uniquement, et le mode headless y est testé de bout en bout. Le chemin
+fenêtre a été **exercé et validé par Thomas sur PC Windows réel le
+21 décembre 2026** (TOM UI 1.0), puis durci le 26 décembre 2026
+(correctifs C1–C4 de la fiche du 23 décembre 2026).
 
 ## Layout et rendu — choix v1
 
